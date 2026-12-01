@@ -31,5 +31,5 @@ d'exploiter `period_begin` à l'heure près -- jamais construit à ce jour.
 - `gold_punctuality_trends[scope_value]` mélange anciennes et nouvelles
   appellations régionales -- correction reportée (voir
   decisions_architecture.md, 03/09)
-- Isolation Forest non entraîné -- attend l'accumulation d'historique
-- Infrastructure Azure déployée puis détruite le 15/09 ; déploiement actuel local
+- Isolation Forest actif (plus de 50 points d'historique) ; précision non mesurée, aucune anomalie étiquetée
+- Infrastructure Azure déployée le 10/09 puis détruite le 14/09 ; déploiement actuel local

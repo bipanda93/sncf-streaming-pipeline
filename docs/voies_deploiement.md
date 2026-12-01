@@ -1,6 +1,6 @@
 # Deux voies de déploiement : Azure ou serveur privé
 
-Le déploiement continu est la limite assumée du sujet (voir [CI/CD](ci_cd.md)). Pour aller plus loin, deux voies restent ouvertes et la décision n'est pas prise : continuer sur Azure, ou déployer sur un serveur privé (VPS). Cette page compare les deux composant par composant, à partir de ce que le code et l'infrastructure font réellement aujourd'hui.
+Le déploiement continu est la limite assumée du sujet (voir [CI/CD](ci_cd.md)). Pour aller plus loin, deux voies sont comparées : continuer sur Azure (option), ou déployer sur un serveur privé (VPS) (alternative). Cette page compare les deux composant par composant, à partir de ce que le code et l'infrastructure font réellement aujourd'hui.
 
 ## Ce qui rend le choix possible
 
@@ -41,8 +41,8 @@ Les deux voies ne s'excluent pas dans le récit du mémoire : l'architecture a �
 - **Coût** : factures du 10 au 14 septembre sur Azure, à chiffrer ; prix d'un serveur de 16 Go.
 - **Temps** : la mise en place du serveur est du travail pris sur la rédaction du mémoire.
 - **Valeur pour le jury et les recruteurs** : un CD complet sur Azure, ou un déploiement proportionné et argumenté.
-- **Besoin réel** : l'entraînement de l'Isolation Forest n'exige pas de production, seulement 50 à 100 exécutions accumulées par Airflow.
+- **Besoin réel** : l'Isolation Forest n'a pas exigé de production ; il est actif sur les exécutions accumulées par Airflow sous Docker Compose.
 
 ## Statut
 
-Aucune des deux voies n'est retenue. Aucun déploiement automatique n'existe encore, quelle que soit la voie.
+La voie A est l'option : elle commence par un essai Databricks sur un compte personnel gratuit, prévu avant la soutenance du 14 décembre 2026 (limites du compte gratuit à vérifier : calcul disponible, accès à Event Hubs et à Data Lake sur Azure). La voie B est l'alternative. Aucun déploiement automatique n'existe encore, quelle que soit la voie.

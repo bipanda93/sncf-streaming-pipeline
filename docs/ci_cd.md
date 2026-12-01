@@ -4,8 +4,8 @@
 
 Chaque pull request vers `main` lance huit contrôles (`.github/workflows/ci.yml`), tous obligatoires pour fusionner (ruleset sur `main`, sans contournement possible) :
 
-- **dag-tests** : les 6 DAGs Airflow se chargent sans erreur, un DAG par fichier, identifiants uniques (Airflow 3.3.2, comme l'image de production) ;
-- **unit-tests** : tests unitaires du client SNCF (mode mock, erreurs HTTP, pagination) et du producteur Kafka (enveloppe, clé, flush) et de l'alerte Slack (message, absence de webhook, envoi, panne), sans réseau ni broker ;
+- **dag-tests** : les 6 DAGs Airflow se chargent sans erreur, un DAG par fichier, identifiants uniques (Airflow 3.3.1 installé par la CI, alors que l'image de production est en 3.3.2 : à aligner) ;
+- **unit-tests** : tous les tests hors DAGs (`pytest tests/ --ignore=tests/test_dags.py`) : client SNCF (mode mock, erreurs HTTP, pagination), producteur Kafka (enveloppe, clé, flush), alerte Slack (message, absence de webhook, envoi, panne), transformations Silver et dates, alertes Gold, export Power BI, résultats d'anomalies et géolocalisation de la carte, sans réseau ni broker ;
 - **lint** : analyse statique du code Python avec ruff ;
 - **secret-scan** : recherche de secrets dans les commits avec Gitleaks ;
 - **terraform-validate** : formatage et validation de la configuration Terraform, sans connexion à Azure ;
@@ -40,7 +40,7 @@ Ce qu'un CD complet apporterait, et ce qui le remplace aujourd'hui :
 
 ### Deux voies pour aller plus loin
 
-Le choix n'est pas tranché. Deux voies restent ouvertes (comparaison détaillée, composant par composant, dans [Deux voies de déploiement](voies_deploiement.md)) :
+Deux voies sont comparées (comparaison détaillée, composant par composant, dans [Deux voies de déploiement](voies_deploiement.md)) :
 
 | | Voie A : continuer sur Azure | Voie B : serveur privé (VPS) |
 |---|---|---|
@@ -48,7 +48,7 @@ Le choix n'est pas tranché. Deux voies restent ouvertes (comparaison détaillé
 | Ce que le CD ajouterait | `apply` depuis GitHub avec state verrouillé, authentification OIDC, environnements dev et prod avec approbation | Job GitHub Actions qui met à jour les conteneurs du serveur après chaque fusion |
 | Coût | Services facturés tant qu'ils existent ; un second environnement doublerait les coûts | Un serveur à coût fixe, sans service managé facturé à l'usage |
 | Adéquation aux volumes | Surdimensionné pour environ 1 700 perturbations actives | Proportionné au pic de 6,8 Go mesuré |
-| Statut | Non retenue pour l'instant | Non retenue pour l'instant : serveur à choisir |
+| Statut | Option : essai Databricks sur un compte personnel gratuit avant la soutenance du 14 décembre 2026 | Alternative : serveur à choisir |
 
 La décision complète figure dans `notes/decisions_architecture.md` (2026-11-04).
 

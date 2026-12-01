@@ -16,12 +16,12 @@ Ce projet ingère en continu les données de perturbations du réseau SNCF (API 
 
 ## Chiffres clés
 
-- 166 917 événements ingérés en continu (Bronze)
-- 17 778 perturbations distinctes après dédoublonnage (Silver)
+- 564 035 messages distincts ingérés en continu (Bronze, relevé du 23/11/2026)
+- 17 778 perturbations distinctes après dédoublonnage (Silver, relevé du 09/09/2026)
 - 21 814 lignes d'historique de régularité (2013-2026)
 - 6 DAGs Airflow, validés sur Docker Compose puis déployés sur Kubernetes (AKS)
-- 9 modules Terraform : déploiement réel sur Azure le 10/09/2026, puis destruction de 37 ressources le 14/09/2026 pour limiter les coûts
-- 8 contrôles CI obligatoires sur `main`, 19 tests unitaires hors DAGs
+- 13 fichiers Terraform (9 thématiques et 4 de socle) : déploiement réel sur Azure le 10/09/2026, puis destruction de 37 ressources le 14/09/2026 pour limiter les coûts
+- 8 contrôles CI obligatoires sur `main`, 85 tests automatisés
 
 ## Architecture
 
@@ -115,8 +115,8 @@ Modélisation DAX avancée, notamment le pattern TREATAS pour filtrer entre tabl
 
 Trois onglets, avec un thème visuel aligné sur le site de documentation :
 1. Santé des données : fraîcheur, volume et qualité de chaque table Delta (Bronze, Silver, Gold).
-2. Carte : gares touchées par les perturbations actives, colorées par niveau d'alerte, avec infobulle. Les arrêts sont localisés par jointure sur le code UIC avec le référentiel SNCF « gares voyageurs » (`reference/gares_voyageurs.csv`, 2950 gares) : 92 % des arrêts sont retrouvés, les cars et les gares étrangères n'y figurent pas.
-3. ML et LLM : résumés mensuels générés par l'API Claude ; l'Isolation Forest attend un historique suffisant.
+2. Carte : gares touchées par les perturbations actives, colorées par niveau d'alerte, avec infobulle. Les arrêts sont localisés par jointure sur le code UIC avec le référentiel SNCF « gares voyageurs » (`reference/gares_voyageurs.csv`, 2950 gares) : entre 87 % et 92 % des arrêts sont retrouvés selon les perturbations actives au moment du lancement (valeur affichée dans l'onglet), les cars et les gares étrangères n'y figurent pas.
+3. ML et LLM : résumés mensuels générés par l'API Claude ; résultats de la détection d'anomalies (z-score, puis Isolation Forest dès 50 points d'historique, actif aujourd'hui).
 
 Il montre les données du dernier lancement du pipeline, pas un service permanent.
 
@@ -138,13 +138,13 @@ Détail complet de chaque incident : dossier notes/
 
 ## Décisions d'architecture documentées
 
-Chaque choix structurant est justifié et tracé dans notes/decisions_architecture.md, notamment le choix d'une architecture double Power BI, l'usage de tables de pont plutôt qu'un schéma en étoile classique, le choix de TREATAS plutôt qu'une relation bidirectionnelle en DAX, et les choix d'architecture Kubernetes (exécuteur, distribution des DAGs, gestion des identités Azure). Le déploiement continu est la limite assumée du sujet, pour une raison de coût ; deux voies restent ouvertes (continuer sur Azure ou déployer sur un serveur privé), comparées dans la page « Deux voies de déploiement » du site de documentation.
+Chaque choix structurant est justifié et tracé dans notes/decisions_architecture.md, notamment le choix d'une architecture double Power BI, l'usage de tables de pont plutôt qu'un schéma en étoile classique, le choix de TREATAS plutôt qu'une relation bidirectionnelle en DAX, et les choix d'architecture Kubernetes (exécuteur, distribution des DAGs, gestion des identités Azure). Le déploiement continu est la limite assumée du sujet, pour une raison de coût ; deux voies sont comparées dans la page « Deux voies de déploiement » du site de documentation : continuer sur Azure (option retenue, avec un essai Databricks sur un compte personnel gratuit avant la soutenance du 14 décembre 2026) ou déployer sur un serveur privé (alternative).
 
 ## Limites connues
 
 - Databricks : infrastructure créée (workspace, connecteur d'accès), mais jamais mise en service — accès bloqué, probable restriction de consentement au niveau du tenant Azure de l'école
 - Monitoring Azure Managed Grafana (natif Azure) : accessible mais sans métriques AKS en direct, lien complet non implémenté — supplanté par un monitoring local (Prometheus + Grafana sur AKS), pleinement fonctionnel
-- Isolation Forest pas encore entraîné (50 à 100 exécutions du flux temps réel nécessaires, qu'Airflow sous Docker Compose peut produire)
+- Isolation Forest : actif (le seuil de 50 points d'historique est dépassé), réajusté à chaque exécution ; sa précision n'est pas mesurée, faute d'anomalies étiquetées
 - Aucun déploiement continu : `deploy.yml` se limite à un plan Terraform manuel, le state étant local ; l'infrastructure Azure a été détruite après validation
 - La CI ne vérifie pas l'exécution de Spark, de Delta ni de l'API Claude : les montées de version de ces dépendances se testent en local
 - Certains sous-réseaux TER historiques nécessitent encore une correspondance fine vers les régions actuelles
