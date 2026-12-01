@@ -776,6 +776,10 @@ Terraform distant, déploiement automatique) ou déployer sur un serveur privé
 (Docker Compose, 16 Go, sans Databricks ni AKS). Le détail des deux voies
 est dans `docs/ci_cd.md`.
 
+**Mise à jour du 2026-12-01** : la voie A (Azure) est présentée comme l'option,
+avec un essai Databricks sur un compte personnel gratuit avant la soutenance
+du 14 décembre 2026 ; la voie B (serveur privé) est l'alternative.
+
 **Justification** :
 - Les volumes sont faibles (environ 1 700 perturbations actives, pic de
   6,8 Go de mémoire pour Spark) ; Databricks est conçu pour des volumes très

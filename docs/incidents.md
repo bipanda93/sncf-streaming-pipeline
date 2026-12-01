@@ -4,6 +4,7 @@ Chaque journal décrit, pour chaque panne, le symptôme, la cause, le correctif 
 
 | Date | Sujet | Incidents |
 |---|---|---|
+| 2026-11-23 | [Fuseau horaire des dates SNCF dans Silver](notes/incidents_2026-11-23.md) | 1 |
 | 2026-11-03 | [Tests unitaires, notification Slack et poste local](notes/incidents_2026-11-03.md) | 5 |
 | 2026-10-21 | [CI GitHub Actions et protection de `main`](notes/incidents_2026-10-21.md) | 7 |
 | 2026-09-14 | [Dashboard Streamlit (santé des données)](notes/incidents_2026-09-14.md) | 15 |
