@@ -15,14 +15,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import altair as alt
 import pandas as pd
-import pydeck as pdk
 import streamlit as st
 from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import col, posexplode
 from pyspark.sql.types import TimestampType
 
-from src.carte.affichage import COULEURS_NIVEAUX, preparer_stations
+from src.carte.affichage import preparer_stations
+from src.carte.deck import construire_deck, legende_niveaux
 from src.carte.geo import NIVEAUX_ORDRE, charger_gares
 from src.dashboard_theme import appliquer_theme
 from src.ingestion import config
@@ -305,46 +305,10 @@ with tab_carte:
         if affichees.empty:
             st.info("Aucune gare à afficher pour ces niveaux d'alerte.")
         else:
-            pts = affichees.copy()
-            # Les plus graves sont dessinées en dernier (au-dessus des autres).
-            pts["ordre"] = pts["niveau"].map({n: i for i, n in enumerate(NIVEAUX_ORDRE)})
-            pts = pts.sort_values("ordre", ascending=False)
-            pts["rgb"] = pts["couleur"].map(
-                lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)] + [210]
-            )
-            pts["rayon"] = 1500 + 500 * pts["nb_perturbations"].clip(upper=10)
-            st.pydeck_chart(
-                pdk.Deck(
-                    map_style="dark",
-                    initial_view_state=pdk.ViewState(latitude=46.6, longitude=2.5, zoom=5.3, pitch=0),
-                    layers=[
-                        pdk.Layer(
-                            "ScatterplotLayer",
-                            data=pts[["gare", "niveau", "nb_perturbations", "latitude", "longitude", "rgb", "rayon"]],
-                            get_position="[longitude, latitude]",
-                            get_fill_color="rgb",
-                            get_radius="rayon",
-                            radius_min_pixels=3,
-                            radius_max_pixels=9,
-                            pickable=True,
-                            stroked=True,
-                            get_line_color=[7, 13, 28, 255],
-                            line_width_min_pixels=1,
-                        )
-                    ],
-                    tooltip={
-                        "html": "<b>{gare}</b><br/>{nb_perturbations} perturbation(s) · {niveau}",
-                        "style": {"backgroundColor": "#0e1628", "color": "#e8ecf5"},
-                    },
-                ),
-                height=620,
-            )
-            st.caption(
-                " · ".join(f"<span style='color:{COULEURS_NIVEAUX[n]}'>●</span> {n}" for n in NIVEAUX_ORDRE),
-                unsafe_allow_html=True,
-            )
+            st.pydeck_chart(construire_deck(affichees), height=620)
+            st.caption(legende_niveaux(), unsafe_allow_html=True)
             st.dataframe(
-                affichees[["gare", "niveau", "nb_perturbations"]].head(20),
+                affichees.sort_values("nb_perturbations", ascending=False)[["gare", "niveau", "nb_perturbations"]].head(20),
                 use_container_width=True,
                 hide_index=True,
             )
