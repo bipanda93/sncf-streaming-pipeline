@@ -23,7 +23,6 @@ Usage :
 """
 import logging
 
-from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
     col,
@@ -116,13 +115,9 @@ DISRUPTION_SCHEMA = StructType([
 
 
 def build_spark_session() -> SparkSession:
-    builder = (
-        SparkSession.builder.appName("sncf-silver-transform")
-        .config("spark.sql.session.timeZone", "UTC")
-        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    )
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    from src.streaming.bronze_ingestion import build_spark_session as _build
+
+    return _build("sncf-silver-transform")
 
 
 def flatten_bronze(bronze_df):

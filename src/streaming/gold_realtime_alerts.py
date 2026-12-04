@@ -29,7 +29,6 @@ Usage :
 """
 import logging
 
-from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
     array_distinct,
@@ -67,12 +66,9 @@ ALERT_PRIORITY_RANK = {"critical": 1, "high": 2, "medium": 3, "low": 4, "info": 
 
 
 def build_spark_session() -> SparkSession:
-    builder = (
-        SparkSession.builder.appName("sncf-gold-realtime-alerts")
-        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    )
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    from src.streaming.bronze_ingestion import build_spark_session as _build
+
+    return _build("sncf-gold-realtime-alerts")
 
 
 def _add_alert_level(df):
