@@ -19,9 +19,9 @@ Usage :
 """
 import argparse
 import logging
+import os
 
 from pyspark.sql import SparkSession
-import os
 from pyspark.sql.functions import col, current_timestamp, get_json_object, to_date
 
 from src.ingestion import config
