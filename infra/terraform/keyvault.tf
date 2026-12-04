@@ -35,5 +35,26 @@ resource "azurerm_key_vault_access_policy" "franck_read" {
   tenant_id    = data.azurerm_client_config.current.tenant_id
   object_id    = "1471379d-4338-4c56-9794-4ad31d17307f"
 
-  secret_permissions = ["Get"]
+  secret_permissions = ["Get", "List", "Set"]
+}
+# Journal d'audit -- qui a lu ou écrit quel secret, et quand. Rétention
+# minimale (30 jours) : l'ingestion et la conservation se facturent.
+resource "azurerm_log_analytics_workspace" "audit" {
+  name                = "log-sncf-audit-${var.environment}"
+  resource_group_name = azurerm_resource_group.sncf.name
+  location            = azurerm_resource_group.sncf.location
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+
+  tags = local.common_tags
+}
+
+resource "azurerm_monitor_diagnostic_setting" "keyvault_audit" {
+  name                       = "kv-audit"
+  target_resource_id         = azurerm_key_vault.sncf.id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.audit.id
+
+  enabled_log {
+    category = "AuditEvent"
+  }
 }
