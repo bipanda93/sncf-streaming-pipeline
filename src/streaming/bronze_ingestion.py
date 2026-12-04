@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 KAFKA_CONNECTOR_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.0"
 
 
-def build_spark_session() -> SparkSession:
+def build_spark_session(app_name: str = "sncf-bronze-ingestion") -> SparkSession:
     """
     Construit une SparkSession avec Delta Lake, Kafka ET (en mode Azure)
     le connecteur ADLS Gen2 configurés.
@@ -55,7 +55,7 @@ def build_spark_session() -> SparkSession:
     from delta import configure_spark_with_delta_pip
 
     builder = (
-        SparkSession.builder.appName("sncf-bronze-ingestion")
+        SparkSession.builder.appName(app_name)
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
     )
