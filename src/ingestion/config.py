@@ -12,6 +12,7 @@ SNCF_API_TOKEN = os.getenv("SNCF_API_TOKEN") or None
 
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9094")
 KAFKA_SECURITY_PROTOCOL = os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT")
+KAFKA_JAAS_MODULE_PREFIX = os.getenv("KAFKA_JAAS_MODULE_PREFIX", "")
 KAFKA_SASL_MECHANISM = os.getenv("KAFKA_SASL_MECHANISM", "")
 KAFKA_SASL_USERNAME = os.getenv("KAFKA_SASL_USERNAME", "")
 def _get_secret_from_keyvault(secret_name: str) -> str:
@@ -20,6 +21,11 @@ def _get_secret_from_keyvault(secret_name: str) -> str:
     DefaultAzureCredential -- réutilise la session `az login` locale,
     ou l'identité managée une fois déployé sur AKS).
     """
+    env_name = secret_name.upper().replace("-", "_")
+    env_value = os.getenv(env_name)
+    if env_value:
+        return env_value
+
     from azure.identity import DefaultAzureCredential
     from azure.keyvault.secrets import SecretClient
 
