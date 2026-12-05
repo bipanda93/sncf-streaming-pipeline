@@ -30,7 +30,6 @@ import csv
 import io
 import logging
 
-from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import current_timestamp, lit, to_date
 
@@ -45,12 +44,9 @@ logger = logging.getLogger(__name__)
 
 
 def build_spark_session() -> SparkSession:
-    builder = (
-        SparkSession.builder.appName("sncf-historical-bronze")
-        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    )
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    from src.streaming.bronze_ingestion import build_spark_session as _build
+
+    return _build("sncf-historical-bronze")
 
 
 def _parse_csv_rows(csv_text: str) -> tuple[list[str], list[list[str]]]:

@@ -26,7 +26,6 @@ Usage :
 """
 import logging
 
-from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import col, concat_ws, current_timestamp, lit, when
 
@@ -46,12 +45,9 @@ GOLD_COLUMNS = [
 
 
 def build_spark_session() -> SparkSession:
-    builder = (
-        SparkSession.builder.appName("sncf-gold-punctuality-trends")
-        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    )
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    from src.streaming.bronze_ingestion import build_spark_session as _build
+
+    return _build("sncf-gold-punctuality-trends")
 
 
 def _read_silver(spark, dataset_key: str):
