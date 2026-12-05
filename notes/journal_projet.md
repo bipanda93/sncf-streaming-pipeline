@@ -976,3 +976,48 @@ plusieurs fichiers.
 Reste à faire : provoquer un échec réel pour valider le message de bout en
 bout, aligner la version d'Airflow de la CI (3.3.1) sur celle de l'image
 (3.3.2), décider du sort de la mise à jour Airflow 3.4.0.
+
+## 2026-12-05 — Le pipeline tourne seul sur Azure Databricks
+
+Je voulais que le pipeline tourne sans mon Mac. J'ai créé quatre jobs
+Databricks : le producteur et Bronze en continu, Silver-Gold toutes les 10
+minutes, et un job d'historique à la demande. Les notebooks sont fins et
+importent le code de `src/` depuis un dossier Git du workspace. J'ai ajouté des
+alertes par e-mail, un seuil de retard de streaming sur Bronze et un seuil de
+durée à 8 minutes sur Silver-Gold, avec une relance après 1 minute.
+
+Le contexte des perturbations (`gold_disruption_context`) lisait une table de
+ponctualité absente d'Azure : j'ai donc exécuté la chaîne historique sur Azure
+(22 240 lignes), puis ajouté `gold_context` comme troisième tâche de
+Silver-Gold. Plusieurs incidents en chemin (chemins introuvables, clé de
+stockage absente d'un notebook, conflit de bibliothèques sur le cluster
+partagé) : détail dans `notes/incidents_2026-12-05.md`.
+
+**Premier incident réel.** Le 05/12 vers 07 h 43, le producteur a échoué après
+9 h 44 (driver du cluster injoignable). Je l'ai su par l'alerte e-mail ; le
+producteur et Bronze ont redémarré seuls. Cause non confirmée (hypothèse :
+nœud unique partagé).
+
+Reste à faire : confirmer la cause de la perte de driver, un cluster par job,
+et le déploiement continu.
+
+## 2026-12-06 — Silver incrémental
+
+Les cycles de Silver-Gold s'allongeaient parce que Silver relisait tout Bronze
+(503 109 lignes le 05/12 à 01 h 21 UTC, 1 366 291 à 23 h 00 UTC). Avec
+`gold_context`, un cycle manuel est monté à 7 min 09 pour un seuil à 8 minutes.
+
+J'ai remplacé la relecture complète par une lecture en flux de Bronze avec
+point d'avancement, puis un MERGE par perturbation (`silver_transform.py`).
+Cinq tests du MERGE, dont le rejeu d'un même lot et l'arrivée d'une version plus
+ancienne. Premier passage sur Databricks : 4 min 19 pour rattraper 1 366 291
+lignes en 5 lots ; premier cycle normal : 1 min 16 pour les trois tâches.
+
+**Presque-incident à la relecture.** Mes premiers tests échouaient parce que la
+fixture Spark n'avait pas les JAR Delta ; un `pytest` sans dossier ramassait
+aussi `scripts/test_keyvault.py`, qui appelle Key Vault à l'import.
+Corrigés (`conftest.py`, `testpaths = tests`).
+
+Reste à faire : confirmer que la durée reste stable sur plusieurs cycles,
+garde-fou `maxFilesPerTrigger`, puis la partie 2 (déploiement continu).
+

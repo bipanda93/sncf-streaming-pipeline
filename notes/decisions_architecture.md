@@ -780,6 +780,11 @@ est dans `docs/ci_cd.md`.
 avec un essai Databricks sur un compte personnel gratuit avant la soutenance
 du 14 décembre 2026 ; la voie B (serveur privé) est l'alternative.
 
+**Mise à jour du 2026-12-06** : la voie A est réalisée pour l'exécution (le
+pipeline tourne sur Azure Databricks depuis le 05/12/2026) et le déploiement
+continu devient un objectif ; voir les entrées du 2026-12-05 et du 2026-12-06
+plus bas.
+
 **Justification** :
 - Les volumes sont faibles (environ 1 700 perturbations actives, pic de
   6,8 Go de mémoire pour Spark) ; Databricks est conçu pour des volumes très
@@ -841,3 +846,109 @@ des 6 fichiers).
 lance pas, des données qui n'arrivent plus ou un volume anormal ne
 déclenchent pas d'alerte. Sur un serveur, le webhook viendrait d'un
 gestionnaire de secrets plutôt que d'un fichier `.env`.
+
+
+## 2026-12-05 — Exécution sur Azure Databricks avec des Jobs, sans poste local
+
+**Contexte** : le pipeline devait tourner sans le Mac. Airflow sur AKS avait
+été validé puis détruit (14/09/2026) pour limiter les coûts ; la voie A
+(Azure complet) était l'option retenue depuis le 01/12.
+
+**Décision** : quatre Databricks Jobs, des notebooks fins qui importent `src/`
+depuis un dossier Git du workspace (« Extraire » après chaque fusion dans
+`main`), un seul cluster partagé de 4 cœurs (Databricks Runtime 15.4 LTS) :
+- `sncf-producteur` (continu) : API SNCF vers Event Hubs ;
+- `sncf-bronze-streaming` (continu) : Event Hubs vers Bronze ;
+- `sncf-silver-gold` (toutes les 10 minutes) : trois tâches chaînées, `silver`,
+  `gold`, `gold_context`, avec une relance après 1 minute ;
+- `sncf-historique` (à la demande) : hist_bronze, hist_silver, hist_gold.
+
+Alertes natives : e-mail d'échec sur les jobs, seuil de retard de streaming
+(50 000 enregistrements) sur Bronze, seuil de durée à 8 minutes sur
+Silver-Gold. Les trois modules historiques délèguent leur session Spark au
+constructeur de Bronze, qui pose la clé du compte de stockage (chaque
+notebook a sa propre session).
+
+**Justification** :
+- Les jobs continus redémarrent seuls : vérifié le 05/12 à 07 h 43, après un
+  échec de driver, avec l'alerte reçue.
+- Alertes, reprises et seuils de durée sont fournis par la plateforme, sans code
+  à maintenir.
+- Les volumes (environ 1,37 million de lignes Bronze en deux jours, 9 844
+  perturbations distinctes au 05/12) tiennent sur un nœud.
+
+**Alternatives écartées** : Airflow sur AKS (détruit, coûteux pour ce volume) ;
+serveur privé (voie B, qui reste l'alternative).
+
+**Limites** : un seul nœud partagé par tous les jobs (incident de driver du
+05/12, cause non confirmée) ; bibliothèques non épinglées pour éviter un
+conflit d'installation sur le cluster partagé ; déploiement fait à la main.
+Les DAGs Airflow restent dans le dépôt et la pile Docker Compose locale.
+
+
+## 2026-12-06 — Silver incrémental : lecture en flux de Bronze et MERGE par perturbation
+
+**Contexte** : Silver relisait toute la table Bronze et réécrivait tout Silver à
+chaque cycle (choix « batch complet » écrit dans `silver_transform.py` avant
+toute mesure). La durée des cycles croissait avec Bronze : 3 à 4 minutes,
+puis 7 min 09 avec `gold_context`, pour un seuil d'alerte à 8 minutes.
+
+**Décision** : lecture en flux de Bronze (`readStream` Delta, trigger
+`availableNow`, point d'avancement dans `silver/checkpoints`), puis MERGE sur
+`disruption_id` dans `foreachBatch` : la version la plus récente
+(`updated_at`) gagne. Les rejets sont ajoutés en `append`. Si Silver n'existe
+pas, le premier lot le crée (utile après une destruction de l'infrastructure).
+Le job reste lancé en batch par le planificateur.
+
+**Justification** :
+- Mesures sur Databricks : 7 min 09 avec Silver complet, 4 min 19 pour le
+  premier passage (rattrapage de 1 366 291 lignes en 5 lots), 1 min 16 pour le
+  premier cycle normal, job entier de trois tâches.
+- Cinq tests du MERGE : création au premier lot, rejeu sans effet, version plus
+  récente qui remplace, version plus ancienne qui n'écrase pas, rejets cumulés.
+
+**Alternatives écartées** :
+- Filtre sur l'offset Kafka : les offsets sont propres à chaque partition
+  d'Event Hubs et ne sont pas comparables entre eux.
+- Filtre sur l'horodatage d'ingestion de Bronze : un lot validé après la lecture
+  pourrait porter un horodatage antérieur au repère et être manqué.
+
+**Conséquences** :
+- Le premier passage (point d'avancement neuf) relit tout Bronze une fois.
+- Pour recalculer Silver après un changement de règle (comme le fuseau horaire
+  du 23/11), il faut supprimer le point d'avancement et la table Silver, puis
+  relancer : un simple rejeu ne remplacerait pas les lignes dont la date
+  corrigée devient antérieure.
+
+**Limites** : le rattrapage a traité des lots de 100 000 à 400 000 lignes en
+mémoire sur un nœud partagé ; un garde-fou `maxFilesPerTrigger` reste à ajouter.
+La stabilité de la durée est à confirmer sur plusieurs cycles.
+
+
+## 2026-12-06 — Le déploiement continu devient un objectif
+
+**Contexte** : la décision du 2026-11-04 faisait du CD la limite assumée du
+sujet, pour une raison de coût et parce que le state Terraform était local.
+Depuis, le pipeline tourne sur Azure Databricks avec des jobs créés à la main.
+
+**Décision** : deux parties. Partie 1 : pipeline complet et autonome (alertes,
+reprises, Gold complet, Silver incrémental), en place. Partie 2 : un
+déploiement continu qui déploie, vérifie puis détruit depuis GitHub Actions,
+sans poste local, même pour quelques heures seulement. Ordre prévu : état
+Terraform distant, authentification OIDC de GitHub vers Azure, jobs décrits
+dans le dépôt (Databricks Asset Bundles, avec bibliothèques épinglées et un
+cluster par job), secrets poussés par le workflow, workflow manuel avec
+approbation puis workflow de destruction.
+
+**Justification** : le déploiement manuel des jobs a produit plusieurs
+incidents (cluster par défaut, conflits de bibliothèques, voir
+`notes/incidents_2026-12-05.md`) ; l'infrastructure décrite dans le dépôt les
+rend reproductibles. Le coût reste maîtrisé parce que l'infrastructure est
+détruite après vérification.
+
+**Alternatives écartées** : `apply` automatique à chaque fusion ;
+infrastructure laissée en fonctionnement continu.
+
+**Limites** : aucun déploiement automatique n'existe encore à la date de cette
+entrée.
+

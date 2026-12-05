@@ -18,8 +18,8 @@ Le pipeline est portable par configuration. Les mêmes variables d'environnement
 |---|---|---|---|
 | Messagerie | Event Hubs (protocole Kafka, SASL) | Kafka en conteneur | Code inchangé ; persistance du volume et sauvegardes à gérer soi-même |
 | Stockage Delta | Data Lake Gen2 (conteneurs Bronze, Silver, Gold) | Disque du serveur | Code inchangé ; espace disque, sauvegardes et redondance à gérer soi-même |
-| Calcul Spark | Databricks provisionné, accès bloqué, non utilisé (décision du 14/09) | Spark dans le conteneur Airflow | Identique à l'existant : le pipeline ne s'exécutait déjà pas sur Databricks |
-| Orchestration | Airflow sur AKS (Helm, KubernetesExecutor), validé le 12/09 | Airflow en Docker Compose | Plus de pods ni d'isolation par tâche ; un seul nœud, comme le cluster de test |
+| Calcul Spark | Databricks (nœud de 4 cœurs, Runtime 15.4 LTS), utilisé depuis le 05/12/2026 | Spark dans le conteneur Airflow | Identique au poste de développement : Spark dans le conteneur Airflow |
+| Orchestration | Databricks Jobs (continu, planifié, à la demande), déployés le 05/12/2026 ; Airflow sur AKS validé le 12/09 puis détruit | Airflow en Docker Compose | Plus de pods ni d'isolation par tâche ; un seul nœud, comme le cluster Databricks actuel |
 | Secrets | Key Vault, une policy par identité | Variables d'environnement ou fichier protégé | Plus d'audit ni de rotation centralisés |
 | Registre d'images | Container Registry | Build sur le serveur, ou registre externe | Non testé |
 | Monitoring | Prometheus et Grafana (managés par Azure, puis déployés sur AKS) | Prometheus et Grafana en conteneurs | À ajouter : ils ne figurent pas dans `docker-compose.yml` aujourd'hui |
@@ -45,4 +45,6 @@ Les deux voies ne s'excluent pas dans le récit du mémoire : l'architecture a �
 
 ## Statut
 
-La voie A est l'option : elle commence par un essai Databricks sur un compte personnel gratuit, prévu avant la soutenance du 14 décembre 2026 (limites du compte gratuit à vérifier : calcul disponible, accès à Event Hubs et à Data Lake sur Azure). La voie B est l'alternative. Aucun déploiement automatique n'existe encore, quelle que soit la voie.
+La voie A est retenue et réalisée pour l'exécution : depuis le 05/12/2026, le pipeline tourne sur Azure Databricks (quatre jobs) sans poste local, avec des alertes et des reprises automatiques (voir [Exploitation](exploitation.md)). Limites relevées : un seul nœud partagé par tous les jobs, et un incident de driver injoignable le 05/12 (voir [incidents du 05/12](notes/incidents_2026-12-05.md)).
+
+L'automatisation du déploiement est la prochaine étape : état Terraform distant, authentification OIDC, jobs décrits dans le dépôt, puis un workflow qui déploie, vérifie et détruit. Aucun déploiement automatique n'existe encore. La voie B reste l'alternative.
