@@ -162,3 +162,68 @@ def test_perturbation_sans_periode_d_application_ne_fait_pas_planter_silver(spar
     for ligne in flatten_bronze(_bronze(spark, lignes)).collect():
         assert ligne["period_begin"] is None
         assert ligne["period_end"] is None
+
+
+# --- Silver incrémental : MERGE par perturbation -----------------------------
+
+@pytest.fixture
+def silver_paths(tmp_path, monkeypatch):
+    from src.ingestion import config
+
+    silver = str(tmp_path / "silver")
+    reject = str(tmp_path / "reject")
+    monkeypatch.setattr(config, "DELTA_SILVER_PATH", silver)
+    monkeypatch.setattr(config, "DELTA_SILVER_REJECT_PATH", reject)
+    return silver, reject
+
+
+def _lire(spark, chemin):
+    return {r["disruption_id"]: r for r in spark.read.format("delta").load(chemin).collect()}
+
+
+def test_merge_cree_silver_au_premier_lot(spark, silver_paths):
+    from src.streaming.silver_transform import merge_batch_into_silver
+
+    silver, _ = silver_paths
+    merge_batch_into_silver(_bronze(spark, [(_payload("d1"), 1), (_payload("d2"), 2)]), 0)
+    assert set(_lire(spark, silver)) == {"d1", "d2"}
+
+
+def test_merge_rejouer_le_meme_lot_ne_change_rien(spark, silver_paths):
+    from src.streaming.silver_transform import merge_batch_into_silver
+
+    silver, _ = silver_paths
+    lot = [(_payload("d1"), 1), (_payload("d2"), 2)]
+    merge_batch_into_silver(_bronze(spark, lot), 0)
+    merge_batch_into_silver(_bronze(spark, lot), 1)
+    lignes = _lire(spark, silver)
+    assert set(lignes) == {"d1", "d2"}
+    assert spark.read.format("delta").load(silver).count() == 2
+
+
+def test_merge_version_plus_recente_remplace_l_ancienne(spark, silver_paths):
+    from src.streaming.silver_transform import merge_batch_into_silver
+
+    silver, _ = silver_paths
+    merge_batch_into_silver(_bronze(spark, [(_payload("d1", status="active", updated_at="20261120T083758"), 1)]), 0)
+    merge_batch_into_silver(_bronze(spark, [(_payload("d1", status="past", updated_at="20261120T093758"), 2)]), 1)
+    assert _lire(spark, silver)["d1"]["status"] == "past"
+
+
+def test_merge_version_plus_ancienne_n_ecrase_pas_la_recente(spark, silver_paths):
+    from src.streaming.silver_transform import merge_batch_into_silver
+
+    silver, _ = silver_paths
+    merge_batch_into_silver(_bronze(spark, [(_payload("d1", status="past", updated_at="20261120T093758"), 2)]), 0)
+    merge_batch_into_silver(_bronze(spark, [(_payload("d1", status="active", updated_at="20261120T073758"), 1)]), 1)
+    assert _lire(spark, silver)["d1"]["status"] == "past"
+
+
+def test_merge_les_rejets_s_accumulent_entre_les_lots(spark, silver_paths):
+    from src.streaming.silver_transform import merge_batch_into_silver
+
+    silver, reject = silver_paths
+    merge_batch_into_silver(_bronze(spark, [(_payload("d1"), 1), ("pas du json", 2)]), 0)
+    merge_batch_into_silver(_bronze(spark, [(_payload("d2"), 3), ("encore invalide", 4)]), 1)
+    assert spark.read.format("delta").load(reject).count() == 2
+    assert set(_lire(spark, silver)) == {"d1", "d2"}

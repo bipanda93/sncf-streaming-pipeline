@@ -69,6 +69,9 @@ DELTA_BASE_PATH = os.getenv("DELTA_BASE_PATH", str(_PROJECT_ROOT / "data" / "del
 
 DELTA_BRONZE_PATH = os.getenv("DELTA_BRONZE_PATH", _delta_path("bronze", "sncf_raw"))
 CHECKPOINT_BRONZE_PATH = os.getenv("CHECKPOINT_BRONZE_PATH", _delta_path("bronze", "checkpoints/bronze_sncf_raw"))
+CHECKPOINT_SILVER_PATH = os.getenv(
+    "CHECKPOINT_SILVER_PATH", _delta_path("silver", "checkpoints/silver_sncf_disruptions")
+)
 
 DELTA_BRONZE_HISTORICAL_PATH = os.getenv("DELTA_BRONZE_HISTORICAL_PATH", _delta_path("bronze", "historical"))
 
