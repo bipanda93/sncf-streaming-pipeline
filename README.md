@@ -21,7 +21,10 @@ Ce projet ingère en continu les données de perturbations du réseau SNCF (API 
 - 21 814 lignes d'historique de régularité (2013-2026)
 - 6 DAGs Airflow, validés sur Docker Compose puis déployés sur Kubernetes (AKS)
 - 13 fichiers Terraform (9 thématiques et 4 de socle) : déploiement réel sur Azure le 10/09/2026, puis destruction de 37 ressources le 14/09/2026 pour limiter les coûts
-- 8 contrôles CI obligatoires sur `main`, 85 tests automatisés
+- 8 contrôles CI obligatoires sur `main`, 90 tests automatisés
+- Exécution autonome sur Azure Databricks depuis le 05/12/2026 : 4 jobs (2 en continu, 1 toutes les 10 minutes, 1 à la demande), sans poste local ; infrastructure de nouveau déployée (39 ressources)
+- 1 366 291 lignes Bronze lues par Silver au premier passage incrémental (relevé du 05/12/2026), 22 240 lignes d'historique de ponctualité sur Azure
+- Cycle Silver-Gold ramené de 7 min 09 (Silver complet) à 1 min 16 (Silver incrémental), voir [Exploitation](https://bipanda93.github.io/sncf-streaming-pipeline/exploitation/)
 
 ## Architecture
 
@@ -52,7 +55,7 @@ flowchart LR
   AF -.échec.-> SL["Slack<br/>alertes"]
 ```
 
-Les données arrivent de l'API SNCF (temps réel) et de l'open data (historique), passent par Kafka puis par les trois couches Delta Bronze, Silver et Gold. Le Gold alimente Power BI, Streamlit, l'Isolation Forest et les résumés Claude. Airflow orchestre l'ensemble et prévient Slack en cas d'échec. Le détail des outils est sur la page [Outils et flux](https://bipanda93.github.io/sncf-streaming-pipeline/outils/).
+Les données arrivent de l'API SNCF (temps réel) et de l'open data (historique), passent par Kafka puis par les trois couches Delta Bronze, Silver et Gold. Le Gold alimente Power BI, Streamlit, l'Isolation Forest et les résumés Claude. Airflow orchestre l'ensemble et prévient Slack en cas d'échec ; sur Azure, ce rôle est tenu par des Databricks Jobs (voir « Exécution sur Azure Databricks »). Le détail des outils est sur la page [Outils et flux](https://bipanda93.github.io/sncf-streaming-pipeline/outils/).
 
 Architecture medallion complète, avec une table de pont (bridge table) pour gérer les relations multi-valeurs (une perturbation touche souvent plusieurs régions et gares à la fois). Diagramme détaillé : docs/schema_donnees.md
 
@@ -62,8 +65,8 @@ Architecture medallion complète, avec une table de pont (bridge table) pour gé
 |---|---|
 | Ingestion | Kafka, Python |
 | Traitement | PySpark, Delta Lake |
-| Orchestration | Apache Airflow (6 DAGs), Docker Compose en local, AKS via Helm (KubernetesExecutor) validé puis détruit |
-| Infrastructure | Terraform, Azure (Event Hubs, Databricks, AKS, ADLS Gen2, Container Registry), déployée une fois pour validation puis détruite |
+| Orchestration | Apache Airflow (6 DAGs), Docker Compose en local, AKS via Helm (KubernetesExecutor) validé puis détruit ; Databricks Jobs sur Azure (déployés le 05/12/2026) |
+| Infrastructure | Terraform, Azure (Event Hubs, Databricks, AKS, ADLS Gen2, Container Registry), déployée le 10/09/2026 puis détruite le 14/09, de nouveau déployée en décembre 2026 pour l'exécution sur Databricks |
 | Monitoring | Prometheus + Grafana (kube-prometheus-stack, local au cluster) |
 | Restitution | Power BI (architecture double : Fabric Direct Lake + Desktop Import), tableau de bord Streamlit (carte pydeck) |
 | IA | Isolation Forest (détection d'anomalies), Claude API (enrichissement) |
@@ -99,6 +102,21 @@ Le déploiement Terraform (`deploy.yml`) se limite à un plan déclenché manuel
 - gouvernance_rgpd : politique de rétention et traçabilité
 - pipeline_complet_manuel : exécution manuelle de bout en bout
 
+## Exécution sur Azure Databricks
+
+Depuis le 05/12/2026, le pipeline s'exécute sur Azure Databricks sans poste local, avec les mêmes modules Python (`src/`), lus depuis un dossier Git du workspace par des notebooks fins. Un seul nœud de 4 cœurs (Databricks Runtime 15.4 LTS) porte les quatre jobs :
+
+| Job | Mode | Rôle |
+|---|---|---|
+| `sncf-producteur` | continu | API SNCF vers Event Hubs |
+| `sncf-bronze-streaming` | continu | Event Hubs vers Bronze (Delta sur ADLS Gen2) |
+| `sncf-silver-gold` | toutes les 10 minutes | Silver (incrémental), Gold temps réel, contexte des perturbations : trois tâches chaînées, une relance après 1 minute |
+| `sncf-historique` | à la demande | historique de régularité : Bronze, Silver, Gold (ponctualité) |
+
+Alertes par e-mail en cas d'échec, seuil de retard de streaming sur Bronze (50 000 enregistrements) et seuil de durée à 8 minutes sur Silver-Gold. Silver est incrémental : lecture en flux de Bronze avec point d'avancement, puis MERGE par perturbation ; le cycle Silver-Gold est passé de 7 min 09 à 1 min 16 (voir la page [Exploitation](https://bipanda93.github.io/sncf-streaming-pipeline/exploitation/)).
+
+L'incident du 05/12 (driver du cluster injoignable, jobs continus relancés seuls) est décrit dans `notes/incidents_2026-12-05.md`. Le déploiement des jobs se fait encore à la main : son automatisation (CD) est la prochaine étape.
+
 ## Dashboard Power BI
 
 4 pages, style visuel aligné sur le site de documentation (fond de nuit, panneaux sombres, accent doré), rapport en cours de finalisation :
@@ -133,19 +151,24 @@ Il montre les données du dernier lancement du pipeline, pas un service permanen
 - Environnement : pandas 3 et PySpark 4.1 incompatibles sur la conversion des timestamps (`toPandas()`), pandas épinglé sous la version 3 et colonnes timestamp converties en texte
 - Secret expiré : clé API Claude refusée (erreur 401) sans alerte préalable, et conteneur Airflow qui gardait l'ancienne version des dépendances après fusion d'une mise à jour : reconstruction de l'image et vérification des versions dans le conteneur
 - Monitoring Kubernetes : crashs de pod diagnostiqués à tort comme un problème mémoire, cause réelle identifiée via l'historique des événements Kubernetes (contrôles de santé trop stricts pour un nœud sous contention CPU)
+- Silver qui relisait tout Bronze à chaque cycle : durée croissante (3 à 4 minutes, puis 7 min 09 avec le contexte des perturbations), remplacée par une lecture en flux avec MERGE par perturbation : 1 min 16 par cycle, rattrapage initial de 1,37 million de lignes en 4 min 19
+- Jobs continus sur Databricks : driver du cluster injoignable après 9 h 44, alerte reçue et reprise automatique, cause non confirmée (hypothèse : nœud unique partagé)
+- Sessions Spark par notebook sur Databricks : la clé du compte de stockage n'était posée que par le constructeur de session de Bronze ; les modules historiques lui délèguent désormais leur session
 
 Détail complet de chaque incident : dossier notes/
 
 ## Décisions d'architecture documentées
 
-Chaque choix structurant est justifié et tracé dans notes/decisions_architecture.md, notamment le choix d'une architecture double Power BI, l'usage de tables de pont plutôt qu'un schéma en étoile classique, le choix de TREATAS plutôt qu'une relation bidirectionnelle en DAX, et les choix d'architecture Kubernetes (exécuteur, distribution des DAGs, gestion des identités Azure). Le déploiement continu est la limite assumée du sujet, pour une raison de coût ; deux voies sont comparées dans la page « Deux voies de déploiement » du site de documentation : continuer sur Azure (option retenue, avec un essai Databricks sur un compte personnel gratuit avant la soutenance du 14 décembre 2026) ou déployer sur un serveur privé (alternative).
+Chaque choix structurant est justifié et tracé dans notes/decisions_architecture.md, notamment le choix d'une architecture double Power BI, l'usage de tables de pont plutôt qu'un schéma en étoile classique, le choix de TREATAS plutôt qu'une relation bidirectionnelle en DAX, les choix d'architecture Kubernetes (exécuteur, distribution des DAGs, gestion des identités Azure), puis, en décembre 2026, l'exécution sur Databricks Jobs et le Silver incrémental. Le déploiement continu a d'abord été la limite assumée du sujet, pour une raison de coût ; deux voies sont comparées dans la page « Deux voies de déploiement » du site de documentation. La voie A (Azure complet) a été retenue et réalisée pour l'exécution : le pipeline tourne sur Azure Databricks. La voie B (serveur privé) reste l'alternative. L'automatisation du déploiement (CD) est la prochaine étape.
 
 ## Limites connues
 
-- Databricks : infrastructure créée (workspace, connecteur d'accès), mais jamais mise en service — accès bloqué, probable restriction de consentement au niveau du tenant Azure de l'école
+- Databricks : un seul nœud de 4 cœurs partagé par les quatre jobs ; un incident de driver injoignable le 05/12/2026 (cause non confirmée) ; bibliothèques des jobs non épinglées (conflit d'installation sur le cluster partagé), à corriger par un cluster par job
+- Le producteur republie toutes les perturbations à chaque cycle : environ 98 % de doublons dans Bronze, absorbés par Silver
+- Contexte des perturbations : 2 alertes sur 251 sans région (relevé du 05/12/2026)
 - Monitoring Azure Managed Grafana (natif Azure) : accessible mais sans métriques AKS en direct, lien complet non implémenté — supplanté par un monitoring local (Prometheus + Grafana sur AKS), pleinement fonctionnel
 - Isolation Forest : actif (le seuil de 50 points d'historique est dépassé), réajusté à chaque exécution ; sa précision n'est pas mesurée, faute d'anomalies étiquetées
-- Aucun déploiement continu : `deploy.yml` se limite à un plan Terraform manuel, le state étant local ; l'infrastructure Azure a été détruite après validation
+- Pas encore de déploiement continu : `deploy.yml` se limite à un plan Terraform manuel, le state étant local ; l'infrastructure et les jobs Databricks sont déployés à la main
 - La CI ne vérifie pas l'exécution de Spark, de Delta ni de l'API Claude : les montées de version de ces dépendances se testent en local
 - Certains sous-réseaux TER historiques nécessitent encore une correspondance fine vers les régions actuelles
 
