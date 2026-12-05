@@ -23,7 +23,6 @@ import argparse
 import logging
 from functools import reduce
 
-from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
     col,
@@ -70,12 +69,9 @@ NUMERIC_COLUMNS = {
 
 
 def build_spark_session() -> SparkSession:
-    builder = (
-        SparkSession.builder.appName("sncf-historical-silver")
-        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    )
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    from src.streaming.bronze_ingestion import build_spark_session as _build
+
+    return _build("sncf-historical-silver")
 
 
 def _invalid_flag(df, numeric_columns):
