@@ -1,0 +1,158 @@
+# Déploiement du pipeline sur Azure Databricks depuis GitHub Actions :
+# secrets Databricks, Asset Bundle (cluster, jobs, notebooks) puis vérification
+# que les jobs tournent. Complète deploy.yml (Terraform), qui crée le workspace.
+#
+# Ordre d'un cycle complet : Terraform apply (deploy.yml) -> ce workflow en
+# mode "deploy" -> preuves -> Terraform destroy.
+#
+# Deux modes :
+# - validate (défaut) : contrôle le bundle contre le workspace réel, sans rien
+#   créer ni modifier. À utiliser sur un workspace déjà en service.
+# - deploy : écrit le scope de secrets, déploie le bundle, lance l'historique,
+#   un cycle Silver-Gold, et vérifie l'état des jobs continus. À utiliser sur un
+#   workspace neuf : sur un workspace déjà configuré à la main, il créerait un
+#   second cluster et des doublons des jobs continus.
+#
+# Authentification : OIDC vers Azure (aucun secret client), puis le CLI
+# Databricks réutilise la session Azure. Le dépôt est public : les valeurs
+# sensibles passent uniquement par les secrets de l'environnement
+# "azure-deploy" (masqués dans les journaux) :
+#   ARM_CLIENT_ID, ARM_TENANT_ID, ARM_SUBSCRIPTION_ID, SNCF_API_TOKEN, ALERT_EMAIL.
+
+name: Déployer le pipeline Databricks
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "validate : contrôle sans rien modifier. deploy : déploie sur un workspace neuf."
+        type: choice
+        options:
+          - validate
+          - deploy
+        default: validate
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform-azure
+  cancel-in-progress: false
+
+env:
+  DATABRICKS_CLI_VERSION: "1.13.0"
+  DATABRICKS_AUTH_TYPE: azure-cli
+  BUNDLE_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    environment: azure-deploy
+    timeout-minutes: 90
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v7
+
+      - name: Connexion à Azure (OIDC)
+        uses: azure/login@8c334a195cbb38e46038007b304988d888bf676a
+        with:
+          client-id: ${{ secrets.ARM_CLIENT_ID }}
+          tenant-id: ${{ secrets.ARM_TENANT_ID }}
+          subscription-id: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+
+      - name: Installer le CLI Databricks
+        run: |
+          curl -fsSL -o /tmp/databricks.zip \
+            "https://github.com/databricks/cli/releases/download/v${DATABRICKS_CLI_VERSION}/databricks_cli_${DATABRICKS_CLI_VERSION}_linux_amd64.zip"
+          sudo unzip -o -q /tmp/databricks.zip databricks -d /usr/local/bin
+          databricks --version
+
+      - name: Trouver le workspace Databricks
+        run: |
+          url=$(az resource show \
+            --resource-group rg-sncf-streaming-dev \
+            --name dbw-sncf-dev \
+            --resource-type Microsoft.Databricks/workspaces \
+            --query properties.workspaceUrl -o tsv)
+          if [ -z "$url" ]; then
+            echo "Workspace dbw-sncf-dev introuvable : lancer d'abord Terraform apply (deploy.yml)."
+            exit 1
+          fi
+          echo "::add-mask::$url"
+          echo "DATABRICKS_HOST=https://$url" >> "$GITHUB_ENV"
+
+      - name: Valider le bundle contre le workspace
+        run: databricks bundle validate --target azure
+
+      - name: Créer le scope de secrets et y copier les secrets
+        if: inputs.action == 'deploy'
+        env:
+          SNCF_API_TOKEN: ${{ secrets.SNCF_API_TOKEN }}
+        run: |
+          if [ -z "$SNCF_API_TOKEN" ]; then
+            echo "Le secret d'environnement SNCF_API_TOKEN est absent : le créer avant de déployer."
+            exit 1
+          fi
+          databricks secrets create-scope sncf 2>&1 | grep -v -i "already exists" || true
+          for nom in eventhub-connection-string eventhub-listen-connection-string storage-account-key; do
+            valeur=$(az keyvault secret show --vault-name kv-sncf-dev --name "$nom" --query value -o tsv)
+            echo "::add-mask::$valeur"
+            databricks secrets put-secret sncf "$nom" --string-value "$valeur"
+          done
+          echo "::add-mask::$SNCF_API_TOKEN"
+          databricks secrets put-secret sncf sncf-api-token --string-value "$SNCF_API_TOKEN"
+          echo "Secrets présents dans le scope sncf :"
+          databricks secrets list-secrets sncf -o json | jq -r 'if type=="array" then . else (.secrets // []) end | .[].key'
+
+      - name: Déployer le bundle (cluster, jobs, notebooks)
+        if: inputs.action == 'deploy'
+        run: databricks bundle deploy --target azure
+
+      - name: Attendre que les jobs continus tournent
+        if: inputs.action == 'deploy'
+        run: |
+          databricks bundle summary --target azure -o json > /tmp/resume.json
+          for cle in sncf_producteur sncf_bronze_streaming; do
+            id=$(jq -r ".resources.jobs.${cle}.id" /tmp/resume.json)
+            etat="AUCUN"
+            for essai in $(seq 1 30); do
+              etat=$(databricks jobs list-runs --job-id "$id" --active-only -o json \
+                | jq -r 'if type=="array" then . else (.runs // []) end | map(.state.life_cycle_state) | first // "AUCUN"')
+              echo "$cle : $etat (essai $essai/30)"
+              if [ "$etat" = "RUNNING" ]; then break; fi
+              sleep 30
+            done
+            if [ "$etat" != "RUNNING" ]; then
+              echo "Le job $cle ne tourne pas après 15 minutes."
+              exit 1
+            fi
+          done
+
+      - name: Lancer la chaîne historique (une fois)
+        if: inputs.action == 'deploy'
+        run: databricks bundle run sncf_historique --target azure
+
+      - name: Lancer un cycle Silver-Gold (attend que Bronze ait des données)
+        if: inputs.action == 'deploy'
+        run: |
+          for essai in $(seq 1 8); do
+            echo "Cycle Silver-Gold, essai $essai/8"
+            if databricks bundle run sncf_silver_gold --target azure; then
+              echo "Cycle Silver-Gold réussi."
+              exit 0
+            fi
+            echo "Échec (Bronze probablement encore vide) : nouvel essai dans 3 minutes."
+            sleep 180
+          done
+          echo "Aucun cycle Silver-Gold réussi après 8 essais."
+          exit 1
+
+      - name: Résumé
+        if: always() && inputs.action == 'deploy'
+        run: |
+          {
+            echo "## Déploiement Databricks"
+            echo ""
+            echo "Statut du job : ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
