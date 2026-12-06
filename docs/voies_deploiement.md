@@ -47,4 +47,4 @@ Les deux voies ne s'excluent pas dans le récit du mémoire : l'architecture a �
 
 La voie A est retenue et réalisée pour l'exécution : depuis le 05/12/2026, le pipeline tourne sur Azure Databricks (quatre jobs) sans poste local, avec des alertes et des reprises automatiques (voir [Exploitation](exploitation.md)). Limites relevées : un seul nœud partagé par tous les jobs, et un incident de driver injoignable le 05/12 (voir [incidents du 05/12](notes/incidents_2026-12-05.md)).
 
-L'automatisation du déploiement est la prochaine étape : état Terraform distant, authentification OIDC, jobs décrits dans le dépôt, puis un workflow qui déploie, vérifie et détruit. Aucun déploiement automatique n'existe encore. La voie B reste l'alternative.
+Depuis le 06/12/2026, un déploiement à la demande existe : état Terraform distant, authentification OIDC, jobs décrits dans le dépôt (Asset Bundle), workflows Terraform et Databricks avec approbation. Le mode `deploy` du workflow Databricks reste à valider de bout en bout sur un workspace neuf. La voie B reste l'alternative.

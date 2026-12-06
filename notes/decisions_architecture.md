@@ -694,6 +694,10 @@ ne reflète pas l'état réel.
 container dédiés au state, avec verrouillage), puis remise des jobs et de
 la protection d'environnement `production`.
 
+**Mise à jour du 2026-12-06** : condition remplie (state distant, jobs remis
+dans `deploy.yml` avec l'environnement protégé `azure-deploy`) ; voir
+l'entrée du 2026-12-06 « State distant, OIDC et workflows de déploiement ».
+
 
 ---
 
@@ -950,5 +954,103 @@ détruite après vérification.
 infrastructure laissée en fonctionnement continu.
 
 **Limites** : aucun déploiement automatique n'existe encore à la date de cette
-entrée.
+entrée (voir les trois entrées suivantes du même jour).
 
+
+## 2026-12-06 — State distant, OIDC et workflows de déploiement
+
+**Contexte** : `apply` et `destroy` étaient retirés de GitHub Actions depuis le
+2026-10-21 parce que le state Terraform était local. La condition de
+réactivation était un backend `azurerm`.
+
+**Décision** :
+- State dans un compte de stockage dédié, groupe `rg-sncf-tfstate`, **hors** des
+  ressources gérées : un `destroy` de l'infrastructure ne supprime pas le state.
+  Versionnement des blobs activé. Migration du state local avec
+  `terraform init -migrate-state`, après une copie de sauvegarde ; le plan
+  suivant n'annonçait aucune modification liée à la migration.
+- Le backend récupère lui-même la clé du compte via l'API Azure avec le
+  principal de service : aucun secret de plus à stocker, aucun rôle de données
+  à attribuer.
+- Authentification de GitHub vers Azure par OIDC : une identité fédérée sur
+  l'application du principal de service, liée à l'environnement GitHub
+  `azure-deploy`. Aucun secret client dans GitHub ; seuls l'identifiant client,
+  le tenant et l'abonnement sont stockés, en secrets d'environnement (masqués
+  dans les journaux, le dépôt étant public).
+- `deploy.yml` réécrit : `plan`, `apply` ou `destroy` à la demande ; approbation
+  obligatoire de l'environnement `azure-deploy` ; un seul run à la fois
+  (`concurrency`) ; plan enregistré puis appliqué tel quel ; `destroy` exige la
+  saisie de `DETRUIRE`.
+- `deploy-pipeline.yml` : mode `validate` (contrôle du bundle contre le
+  workspace réel, sans modification) et mode `deploy` (voir l'entrée sur
+  l'Asset Bundle).
+
+**Justification** : un `apply` depuis GitHub ne perd plus le state ; un `destroy`
+déclenché depuis GitHub ne détruit pas ce qui permet de le rejouer. Le test
+`validate` du 06/12 est passé : connexion OIDC, workspace trouvé, authentification
+du CLI Databricks et bundle valide contre le vrai workspace.
+
+**Alternatives écartées** : secret client du principal de service dans GitHub
+(plus rapide, mais un secret qui expire et à renouveler à la main ; gardé comme
+solution de repli) ; authentification du backend par clé d'accès stockée en
+secret.
+
+**Limites** : l'identité fédérée se crée avec le compte utilisateur dans le
+portail, le principal de service n'ayant pas le droit de gérer les applications
+Entra ID. Le sujet généré par le portail utilise le format à identifiants
+numériques de GitHub ; la connexion a été confirmée par un run de test.
+
+
+## 2026-12-06 — Retrait d'AKS et du registre d'images
+
+**Contexte** : AKS et Container Registry avaient été déployés pour Airflow
+(validé en septembre). Depuis le 05/12, le travail d'orchestration est fait par
+les Databricks Jobs ; Airflow ne tourne plus nulle part, mais le cluster AKS
+restait déployé et facturé (les VM sont le deuxième poste de coût du relevé du
+06/12, derrière Databricks).
+
+**Décision** : suppression de `aks.tf`, de `acr.tf`, des trois droits d'accès qui
+en dépendaient (lecture Key Vault, Event Hubs, AcrPull) et de deux sorties.
+Cinq ressources détruites par `apply` le 06/12 : l'infrastructure passe de 39 à
+34 ressources, et le plan suivant ne montre plus aucun écart.
+
+**Justification** : coût sans usage. Les DAGs restent dans le dépôt et la pile
+Docker Compose locale, la validation d'AKS en septembre reste documentée.
+
+**Limites** : Grafana managé et le Monitor Workspace, créés pour la supervision
+d'AKS, sont toujours déployés (environ 0,80 € par jour) et seront retirés dans
+un second temps.
+
+
+## 2026-12-06 — Asset Bundle Databricks
+
+**Contexte** : les quatre jobs et le cluster avaient été créés à la main. Un
+`destroy` du workspace les supprime avec ses notebooks ; rien ne permettait de
+les recréer à l'identique.
+
+**Décision** : un Asset Bundle à la racine du dépôt (`databricks.yml`) avec le
+cluster (`databricks/resources/cluster.yml`), les quatre jobs
+(`databricks/resources/jobs.yml`) et les huit notebooks (`databricks/notebooks/`).
+Le cluster partagé reproduit celui en service (nœud unique de 4 cœurs, Runtime
+15.4 LTS, secrets lus dans le scope Databricks `sncf`). Les bibliothèques sont
+épinglées aux versions de `requirements.txt` et identiques dans toutes les
+tâches. L'adresse des alertes est un paramètre, fourni par le workflow : le
+dépôt est public. Les notebooks retrouvent `src/` depuis leur emplacement, sans
+dépendre d'un dossier personnel.
+
+**Justification** : vérification du schéma des fichiers contre le schéma
+officiel du CLI Databricks, puis du mode `validate` contre le vrai workspace.
+Le mode `deploy` recopie les secrets du Key Vault dans le scope, déploie le
+bundle, attend que le producteur et Bronze tournent, lance la chaîne historique
+et un cycle Silver-Gold.
+
+**Alternatives écartées** : un cluster par job (quatre clusters de 4 cœurs
+demandent 16 cœurs de quota, non vérifié, et multiplient le coût des jobs
+continus) ; laisser les jobs en place sans les décrire dans le dépôt.
+
+**Limites** : le mode `deploy` n'a jamais tourné ; il doit être essayé sur un
+workspace neuf, après un `destroy` puis un `apply`, et un premier essai demandera
+probablement des ajustements (droits du principal de service dans le workspace,
+scope de secrets). Le workflow ne doit pas être lancé en mode `deploy` sur le
+workspace actuel : il créerait un second cluster et des doublons des jobs
+continus.

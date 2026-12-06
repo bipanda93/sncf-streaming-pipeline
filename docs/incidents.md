@@ -4,6 +4,7 @@ Chaque journal décrit, pour chaque panne, le symptôme, la cause, le correctif 
 
 | Date | Sujet | Incidents |
 |---|---|---|
+| 2026-12-06 | [State distant, OIDC et déploiement à la demande](notes/incidents_2026-12-06.md) | 6 |
 | 2026-12-05 | [Exécution sur Azure Databricks et Silver incrémental](notes/incidents_2026-12-05.md) | 8 |
 | 2026-11-23 | [Fuseau horaire des dates SNCF dans Silver](notes/incidents_2026-11-23.md) | 1 |
 | 2026-11-03 | [Tests unitaires, notification Slack et poste local](notes/incidents_2026-11-03.md) | 5 |
