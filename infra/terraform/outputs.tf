@@ -47,14 +47,6 @@ output "databricks_workspace_url" {
   value = azurerm_databricks_workspace.sncf.workspace_url
 }
 
-output "aks_cluster_name" {
-  value = azurerm_kubernetes_cluster.sncf.name
-}
-
-output "aks_node_resource_group" {
-  value = azurerm_kubernetes_cluster.sncf.node_resource_group
-}
-
 output "grafana_endpoint" {
   value = azurerm_dashboard_grafana.sncf.endpoint
 }
