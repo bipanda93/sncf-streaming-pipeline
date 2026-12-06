@@ -1,49 +1,73 @@
-# Terraform -- plan manuel uniquement.
+# Terraform -- plan, apply et destroy depuis GitHub Actions, déclenchés à la
+# main, avec approbation obligatoire.
 #
-# Historique : jusqu'au 21/10/2026, ce workflow lançait un plan automatique
-# sur chaque PR touchant infra/terraform/, et proposait apply/destroy en
-# déclenchement manuel (décision du 19/08, après l'incident du 18/08 :
-# voir notes/incidents_2026-08-18.md).
+# Historique : jusqu'au 06/12/2026, apply et destroy étaient désactivés parce
+# que le state Terraform était local : un runner GitHub part sans state, un
+# apply aurait créé des ressources Azure puis perdu le state à la fin du run
+# (ressources orphelines facturées). Depuis le 06/12/2026 le state est dans un
+# compte de stockage distant (groupe rg-sncf-tfstate, hors de cette
+# infrastructure : un destroy ne le supprime pas) et l'authentification à Azure
+# se fait par OIDC (aucun secret client dans GitHub).
 #
-# Pourquoi apply/destroy sont désactivés : le projet n'a pas de backend
-# distant, le state Terraform est local. Un runner GitHub part sans state :
-# un apply créerait les ressources Azure puis perdrait le state à la fin du
-# run, et plus aucun destroy ne pourrait les retrouver (ressources orphelines
-# facturées). Apply et destroy se font donc uniquement en local.
+# Garde-fous :
+# - déclenchement manuel uniquement (workflow_dispatch) ;
+# - environnement GitHub "azure-deploy" : approbation obligatoire avant chaque
+#   exécution, c'est aussi lui qui porte l'identité fédérée côté Azure ;
+# - un seul run à la fois (concurrency) ;
+# - le plan est enregistré puis appliqué tel quel (jamais de nouveau calcul) ;
+# - destroy exige de saisir DETRUIRE.
 #
-# Pour les réactiver : configurer un backend azurerm (Storage Account +
-# container pour le state), puis remettre les jobs ci-dessous.
-#
-# Pourquoi le plan n'est plus automatique : sans state partagé, il annonce
-# la création de toutes les ressources, ce qui ne reflète pas l'état réel.
-# La validation automatique du code Terraform (fmt, validate, sans secret)
-# est faite par le job terraform-validate de ci.yml.
-#
-# Secrets requis pour le plan manuel (GitHub -> Settings -> Secrets and
-# variables -> Actions, jamais dans ce fichier) :
-#   ARM_CLIENT_ID, ARM_CLIENT_SECRET, ARM_TENANT_ID, ARM_SUBSCRIPTION_ID
+# Secrets d'environnement (Settings -> Environments -> azure-deploy), jamais
+# dans ce fichier : ARM_CLIENT_ID, ARM_TENANT_ID, ARM_SUBSCRIPTION_ID.
 
-name: Terraform (manuel)
+name: Terraform (plan, apply, destroy)
 
 on:
   workflow_dispatch:
+    inputs:
+      action:
+        description: "Action à exécuter"
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: plan
+      confirmation:
+        description: "Pour destroy uniquement : saisir DETRUIRE"
+        type: string
+        default: ""
 
 permissions:
+  id-token: write
   contents: read
 
+concurrency:
+  group: terraform-azure
+  cancel-in-progress: false
+
 env:
+  ARM_USE_OIDC: "true"
   ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
-  ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
   ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
   ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
 
 jobs:
-  terraform-plan:
+  terraform:
     runs-on: ubuntu-24.04
+    environment: azure-deploy
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: infra/terraform
     steps:
+      - name: Contrôler la confirmation de destruction
+        if: inputs.action == 'destroy' && inputs.confirmation != 'DETRUIRE'
+        working-directory: .
+        run: |
+          echo "destroy demandé sans la confirmation DETRUIRE : arrêt."
+          exit 1
+
       - name: Récupérer le code
         uses: actions/checkout@v7
 
@@ -53,19 +77,16 @@ jobs:
           terraform_version: "1.9.8"
 
       - name: Terraform Init
-        run: terraform init
+        run: terraform init -input=false
 
       - name: Terraform Plan
-        run: terraform plan -no-color
+        if: inputs.action != 'destroy'
+        run: terraform plan -input=false -no-color -out=tfplan
 
-  # Jobs désactivés tant que le state est local (voir en-tête) :
-  #
-  # terraform-apply:
-  #   environment: production
-  #   ...
-  #   run: terraform apply -auto-approve
-  #
-  # terraform-destroy:
-  #   environment: production
-  #   ...
-  #   run: terraform destroy -auto-approve
+      - name: Terraform Plan (destroy)
+        if: inputs.action == 'destroy'
+        run: terraform plan -destroy -input=false -no-color -out=tfplan
+
+      - name: Terraform Apply (plan enregistré)
+        if: inputs.action == 'apply' || inputs.action == 'destroy'
+        run: terraform apply -input=false -no-color tfplan
