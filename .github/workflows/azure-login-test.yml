@@ -1,0 +1,38 @@
+# Test de connexion à Azure par OIDC (aucun secret client stocké dans GitHub).
+#
+# Déclenchement manuel uniquement. Le job utilise l'environnement GitHub
+# "azure-deploy" (approbation obligatoire) : le jeton OIDC n'est délivré
+# qu'après validation. L'identité fédérée correspondante est déclarée sur
+# l'application "sp-sncf-terraform" dans Microsoft Entra ID.
+#
+# Secrets d'environnement requis (Settings -> Environments -> azure-deploy),
+# jamais dans ce fichier : ARM_CLIENT_ID, ARM_TENANT_ID, ARM_SUBSCRIPTION_ID.
+# Ce sont des secrets (et non des variables) pour que GitHub les masque dans
+# les journaux, le dépôt étant public. Il n'y a pas de ARM_CLIENT_SECRET.
+
+name: Azure OIDC (test de connexion)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  login-test:
+    runs-on: ubuntu-24.04
+    environment: azure-deploy
+    steps:
+      - name: Connexion à Azure (OIDC)
+        uses: azure/login@8c334a195cbb38e46038007b304988d888bf676a
+        with:
+          client-id: ${{ secrets.ARM_CLIENT_ID }}
+          tenant-id: ${{ secrets.ARM_TENANT_ID }}
+          subscription-id: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+
+      - name: Vérifier l'accès au groupe du state Terraform
+        run: az group show --name rg-sncf-tfstate --query name -o tsv
+
+      - name: Vérifier l'accès au groupe de l'infrastructure
+        run: az group show --name rg-sncf-streaming-dev --query location -o tsv
