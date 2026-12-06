@@ -1021,3 +1021,22 @@ Corrigés (`conftest.py`, `testpaths = tests`).
 Reste à faire : confirmer que la durée reste stable sur plusieurs cycles,
 garde-fou `maxFilesPerTrigger`, puis la partie 2 (déploiement continu).
 
+## 2026-12-06 (suite) — Déploiement à la demande depuis GitHub
+
+Dans la même journée, j'ai posé les bases du déploiement continu. D'abord le
+state Terraform dans un compte de stockage distant, séparé de l'infrastructure,
+puis l'authentification de GitHub vers Azure par OIDC, sans secret client. Le
+workflow Terraform fait `plan`, `apply` ou `destroy` avec mon approbation, et
+`destroy` demande de saisir `DETRUIRE`. Un run de test et le mode `validate` du
+workflow Databricks sont passés au vert.
+
+J'ai aussi décrit le cluster, les quatre jobs et les huit notebooks dans le
+dépôt (Asset Bundle). Ils étaient créés à la main : un `destroy` les aurait
+perdus. J'ai retiré AKS et le registre d'images du Terraform, puisqu'Airflow ne
+tourne plus : cinq ressources détruites, l'infrastructure passe à 34 ressources.
+
+Le détail des petits incidents du jour est dans `notes/incidents_2026-12-06.md`.
+
+Reste à faire : essayer le mode `deploy` sur un workspace neuf, après un
+`destroy` puis un `apply`, avec le temps de corriger ce qui sortira. Je ne
+l'ai pas encore exécuté de bout en bout.
