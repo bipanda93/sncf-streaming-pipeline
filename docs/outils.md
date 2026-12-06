@@ -2,6 +2,16 @@
 
 ## Architecture
 
+### Vue d'ensemble : local et Azure
+
+![Architecture du pipeline sur deux voies : local (Docker, Airflow) et Azure (Databricks, Terraform, GitHub Actions)](assets/architecture_deux_voies.png)
+
+Le même code (`src/`) s'exécute dans deux environnements, et seule la configuration change (variables d'environnement). En local, Docker et Airflow (6 DAGs) orchestrent Kafka et des tables Delta sur disque. Sur Azure, des jobs Databricks sur un cluster partagé lisent Event Hubs et écrivent des tables Delta sur ADLS Gen2 ; l'infrastructure est créée par Terraform et le pipeline déployé par un Asset Bundle, depuis des workflows GitHub Actions authentifiés par OIDC. Les traitements périphériques (métriques, Isolation Forest, enrichissement par Claude, purge RGPD) ne sont pas encore portés sur Databricks.
+
+Schémas détaillés : [version locale](assets/architecture_locale.png) (Airflow et ses 6 DAGs) et [déploiement Azure](assets/architecture_azure.png) (infrastructure, Databricks et CI/CD).
+
+### Flux logique
+
 ```mermaid
 flowchart LR
   AF{{"Airflow<br/>6 DAGs"}}
