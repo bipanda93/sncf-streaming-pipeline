@@ -1,0 +1,46 @@
+# Asset Bundle Databricks : décrit dans le dépôt le cluster et les quatre jobs
+# du pipeline, pour pouvoir les recréer à l'identique sur un workspace neuf
+# (après un destroy puis un apply Terraform).
+#
+# Le workspace cible, l'identité qui déploie et l'adresse e-mail des alertes ne
+# sont jamais écrits ici : ils sont fournis au moment du déploiement
+# (variables d'environnement DATABRICKS_HOST, BUNDLE_VAR_alert_email), car le
+# dépôt est public.
+
+bundle:
+  name: sncf-streaming-pipeline
+
+include:
+  - databricks/resources/*.yml
+
+# Seuls src/ et databricks/notebooks/ sont utiles sur le workspace.
+sync:
+  exclude:
+    - docs
+    - notes
+    - tests
+    - infra
+    - reference
+    - dags
+    - scripts
+    - .github
+    - data
+    - site
+
+variables:
+  alert_email:
+    description: Adresse qui reçoit les alertes d'échec des jobs
+  node_type_id:
+    description: Type de machine du cluster (4 cœurs, 32 Go)
+    default: Standard_E4ads_v6
+  spark_version:
+    description: Databricks Runtime
+    default: 15.4.x-scala2.12
+  storage_account_name:
+    default: stsncfdev
+  eventhub_namespace:
+    default: evhns-sncf-dev
+
+targets:
+  azure:
+    default: true

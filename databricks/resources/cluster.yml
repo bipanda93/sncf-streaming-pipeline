@@ -1,0 +1,36 @@
+# Cluster unique partagé par les quatre jobs, identique à celui utilisé depuis
+# le 05/12/2026 (nœud unique de 4 cœurs, Runtime 15.4 LTS). Les secrets sont
+# lus depuis le scope Databricks "sncf" (créé par le workflow de déploiement) :
+# ce fichier ne contient que des références, jamais de valeur.
+#
+# Un cluster par job est une évolution possible ; elle suppose du quota vCPU
+# supplémentaire sur l'abonnement et multiplie le coût des jobs continus.
+
+resources:
+  clusters:
+    sncf_partage:
+      cluster_name: sncf-cluster-partage
+      spark_version: ${var.spark_version}
+      node_type_id: ${var.node_type_id}
+      num_workers: 0
+      autotermination_minutes: 10
+      runtime_engine: STANDARD
+      data_security_mode: SINGLE_USER
+      single_user_name: ${workspace.current_user.userName}
+      azure_attributes:
+        first_on_demand: 1
+        availability: ON_DEMAND_AZURE
+      spark_conf:
+        spark.databricks.cluster.profile: singleNode
+        spark.master: "local[*, 4]"
+      custom_tags:
+        ResourceClass: SingleNode
+      spark_env_vars:
+        KAFKA_SECURITY_PROTOCOL: SASL_SSL
+        KAFKA_SASL_MECHANISM: PLAIN
+        KAFKA_JAAS_MODULE_PREFIX: "kafkashaded."
+        KAFKA_BOOTSTRAP_SERVERS: ${var.eventhub_namespace}.servicebus.windows.net:9093
+        AZURE_STORAGE_ACCOUNT_NAME: ${var.storage_account_name}
+        EVENTHUB_CONNECTION_STRING: "{{secrets/sncf/eventhub-connection-string}}"
+        EVENTHUB_LISTEN_CONNECTION_STRING: "{{secrets/sncf/eventhub-listen-connection-string}}"
+        STORAGE_ACCOUNT_KEY: "{{secrets/sncf/storage-account-key}}"
