@@ -24,7 +24,7 @@ Le pipeline est portable par configuration. Les mêmes variables d'environnement
 | Registre d'images | Container Registry | Build sur le serveur, ou registre externe | Non testé |
 | Monitoring | Prometheus et Grafana (managés par Azure, puis déployés sur AKS) | Prometheus et Grafana en conteneurs | À ajouter : ils ne figurent pas dans `docker-compose.yml` aujourd'hui |
 | Réseau et sécurité | Réseau virtuel, groupes de sécurité, points de terminaison privés | Pare-feu du serveur, accès SSH par clé, ports non exposés | Travail de sécurité nouveau : Azure le portait jusqu'ici |
-| Infrastructure as code | Terraform (`infra/terraform/`, 13 fichiers) | Docker Compose, éventuellement un script de provisionnement | Terraform Azure ne s'applique plus ; il reste dans le dépôt comme preuve du déploiement du 10/09 |
+| Infrastructure as code | Terraform (`infra/terraform/`, 11 fichiers) | Docker Compose, éventuellement un script de provisionnement | Terraform Azure ne s'applique plus ; il reste dans le dépôt comme preuve du déploiement du 10/09 |
 | Restitution | Power BI : Fabric et Desktop | Dashboard Streamlit lit les tables locales ; export Parquet pour Power BI Desktop | Impact faible sur Power BI, à vérifier pour Fabric |
 | CI/CD | `apply` depuis GitHub, state distant, authentification OIDC | Job GitHub Actions qui met à jour les conteneurs par SSH | Plus simple, mais n'existe pas encore |
 

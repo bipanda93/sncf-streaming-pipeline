@@ -19,4 +19,4 @@ Un pipeline temps réel sur les perturbations du réseau ferré, de l'API au tab
 </div>
 
 <p class="flow">API SNCF → Kafka → Bronze → Silver → Gold → Power BI</p>
-<p class="flow-sub">Spark Structured Streaming et Delta Lake, orchestrés par Airflow. Déploiement actuel : local.</p>
+<p class="flow-sub">Spark Structured Streaming et Delta Lake, orchestrés par Airflow en local et par des jobs Databricks sur Azure.</p>
