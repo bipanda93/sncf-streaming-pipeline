@@ -74,7 +74,7 @@ flowchart TB
   subgraph OPS["Exploitation"]
     direction LR
     TF["Terraform"] --> AZ["Azure"]
-    PR["Prometheus"] --> GR["Grafana"]
+    AL["Alertes e-mail<br/>Databricks"] --> GR["Grafana<br/>(retrait prévu)"]
   end
   subgraph LIV["Qualité et livraison"]
     direction LR
@@ -95,4 +95,4 @@ flowchart TB
   OPS ~~~ LIV
 ```
 
-Lecture du schéma : les sources alimentent Kafka (Event Hubs sur Azure) puis la chaîne Bronze, Silver, Gold de PySpark et Delta Lake, orchestrée par Airflow. Power BI et Streamlit restituent les résultats ; Claude produit les résumés mensuels et l'Isolation Forest détecte les anomalies sur les métriques d'exécution. Terraform décrit l'infrastructure Azure (déployée une fois puis détruite), Prometheus et Grafana surveillent l'infrastructure, et GitHub Actions, Dependabot, Slack et MkDocs assurent la qualité et la livraison.
+Lecture du schéma : les sources alimentent Kafka (Event Hubs sur Azure) puis la chaîne Bronze, Silver, Gold de PySpark et Delta Lake, orchestrée par Airflow en local et par des jobs Databricks sur Azure. Power BI et Streamlit restituent les résultats ; Claude produit les résumés mensuels et l'Isolation Forest détecte les anomalies sur les métriques d'exécution. Terraform décrit l'infrastructure Azure, déployée à la demande par GitHub Actions ; des alertes e-mail signalent les échecs des jobs Databricks, et GitHub Actions, Dependabot, Slack et MkDocs assurent la qualité et la livraison.

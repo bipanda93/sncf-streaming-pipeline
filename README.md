@@ -19,8 +19,8 @@ Ce projet ingère en continu les données de perturbations du réseau SNCF (API 
 - 564 035 messages distincts ingérés en continu (Bronze, relevé du 23/11/2026)
 - 17 778 perturbations distinctes après dédoublonnage (Silver, relevé du 09/09/2026)
 - 21 814 lignes d'historique de régularité (2013-2026)
-- 6 DAGs Airflow, validés sur Docker Compose puis déployés sur Kubernetes (AKS)
-- 13 fichiers Terraform (9 thématiques et 4 de socle) : déploiement réel sur Azure le 10/09/2026, puis destruction de 37 ressources le 14/09/2026 pour limiter les coûts
+- 6 DAGs Airflow, validés sur Docker Compose puis sur Kubernetes (AKS, retiré depuis) ; sur Azure, leur rôle est tenu par 4 jobs Databricks
+- 11 fichiers Terraform (7 thématiques et 4 de socle), 34 ressources : déploiement réel sur Azure le 10/09/2026, destruction de 37 ressources le 14/09/2026 pour limiter les coûts, puis nouveau déploiement en décembre 2026 pour l'exécution sur Databricks
 - 8 contrôles CI obligatoires sur `main`, 90 tests automatisés
 - Exécution autonome sur Azure Databricks depuis le 05/12/2026 : 4 jobs (2 en continu, 1 toutes les 10 minutes, 1 à la demande), sans poste local ; infrastructure de nouveau déployée (34 ressources depuis le retrait d'AKS, le 06/12/2026)
 - Déploiement à la demande depuis GitHub Actions (06/12/2026) : state Terraform distant, authentification OIDC sans secret client, cluster et jobs Databricks décrits dans le dépôt
@@ -78,7 +78,7 @@ Architecture medallion complète, avec une table de pont (bridge table) pour gé
 | Traitement | PySpark, Delta Lake |
 | Orchestration | Apache Airflow (6 DAGs), Docker Compose en local, AKS via Helm (KubernetesExecutor) validé puis détruit ; Databricks Jobs sur Azure (déployés le 05/12/2026) |
 | Infrastructure | Terraform, Azure (Event Hubs, Databricks, ADLS Gen2, Key Vault), state distant ; AKS et Container Registry déployés en septembre puis retirés ; déployée le 10/09/2026, détruite le 14/09, de nouveau déployée en décembre 2026 pour l'exécution sur Databricks |
-| Monitoring | Prometheus + Grafana (kube-prometheus-stack, local au cluster) |
+| Monitoring | Alertes e-mail Databricks (échec, retard de traitement, durée anormale), Azure Managed Grafana (retrait prévu) ; Prometheus + Grafana sur AKS validés puis retirés avec le cluster |
 | Restitution | Power BI (architecture double : Fabric Direct Lake + Desktop Import), tableau de bord Streamlit (carte pydeck) |
 | IA | Isolation Forest (détection d'anomalies), Claude API (enrichissement) |
 | Documentation | MkDocs Material, publiée sur GitHub Pages à chaque fusion dans `main` |
